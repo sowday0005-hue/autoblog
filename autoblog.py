@@ -21,7 +21,7 @@ def generate(keyword):
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENAI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY / OPENAI_API_KEY が未設定です")
-    client = OpenAI(api_key=api_key, base_url=LLM_BASE_URL)
+    client = OpenAI(api_key=api_key, base_url=LLM_BASE_URL, timeout=60.0, max_retries=0)
     prompt = f"""あなたは日本語の節約・生活情報ブログのライターです。
 キーワード「{keyword}」で検索する読者向けに、実用的な記事を書いてください。
 ルール:
