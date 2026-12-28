@@ -161,6 +161,7 @@ def main(count=None):
     date_str = datetime.now(JST).strftime("%Y-%m-%d")
     seq = sum(1 for a in articles if a["path"].startswith(f"p/{today}-"))
     created = 0
+    failures = 0
     for keyword in load_keywords():
         if created >= count:
             break
@@ -170,6 +171,10 @@ def main(count=None):
             data = generate(keyword)
         except Exception as e:
             print(f"skip {keyword!r}: {e}", file=sys.stderr)
+            failures += 1
+            if failures >= 3:
+                print("too many failures; stopping", file=sys.stderr)
+                break
             continue
         seq += 1
         path = f"p/{today}-{seq:03d}.html"
