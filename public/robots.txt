@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://sowday0005-hue.github.io/autoblog/sitemap.xml
