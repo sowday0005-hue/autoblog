@@ -24,14 +24,23 @@ def generate(keyword):
         raise RuntimeError("GEMINI_API_KEY / OPENAI_API_KEY が未設定です")
     client = OpenAI(api_key=api_key, base_url=LLM_BASE_URL, timeout=60.0, max_retries=0)
     prompt = f"""あなたは日本語の節約・生活情報ブログのライターです。
-キーワード「{keyword}」で検索する読者向けに、実用的な記事を書いてください。
-ルール:
+キーワード「{keyword}」で検索する読者向けに、検索上位の記事に負けない実用的な記事を書いてください。
+構成ルール:
+- 冒頭に「この記事の結論」として、読者の疑問への答えを3行以内で先に示す（<h2>この記事の結論</h2>）
+- 次に手順・比較・注意点を <h2> 見出し4〜6個で展開する。手順は番号付きリスト（<ol><li>）で具体的に
+- 比較や条件の整理には表（<table><tr><th><td>）を1つ以上使う
+- 最後に <h2>よくある質問</h2> でQ&Aを3つ（<h3>Q. 質問</h3><p>A. 回答</p>）
+- 最後に <h2>まとめ</h2> で要点を箇条書き
+内容ルール:
 - 「絶対」「誰でも簡単」「必ず得する」などの断定表現を使わない
 - 価格・還元率・キャンペーン期限など変わりやすい数値を断定しない。必要な場合は「公式サイトで最新情報を確認してください」と添える
-- 実在しない制度・商品名を作らない
-- 本文はHTML断片（<h2> <h3> <p> <ul> <li> のみ）。<html>や<body>は含めない
+- 実在しない制度・商品名を作らない。制度の期限や条件など一般に知られた事実は具体的に書く
+- 読者が次にやる行動が分かるよう、具体的な手順・必要書類・期限を明記する
+- 本文はHTML断片（<h2> <h3> <p> <ul> <ol> <li> <table> <tr> <th> <td> <strong> のみ）。<html>や<body>は含めない
 - 関連する箇所に [[AFF:furusato]] または [[AFF:sim]] を最大1回ずつ置いてよい
-- 1500〜2500字程度
+- 2500〜3500字程度
+- タイトルはキーワードを含み、数字や具体性のある32字以内
+- descriptionはキーワードを含み、読むメリットが分かる120字以内
 次のJSONだけを返してください:
 {{"title": "記事タイトル", "description": "120字以内の説明", "body_html": "本文HTML", "tags": ["タグ1", "タグ2"]}}"""
     last_error = None
@@ -81,10 +90,11 @@ def ga_block():
             f"<script>window.dataLayer=window.dataLayer||[];function gtag(){{dataLayer.push(arguments);}}"
             f"gtag('js',new Date());gtag('config','{esc(GA_ID)}');</script>")
 
-def refresh_existing(links):
+def refresh_existing(links, articles=None):
     pdir = PUBLIC / "p"
     if not pdir.exists():
         return
+    by_path = {a["path"]: a for a in (articles or [])}
     for f in pdir.glob("*.html"):
         html_text = f.read_text(encoding="utf-8")
         orig = html_text
@@ -93,6 +103,23 @@ def refresh_existing(links):
             html_text = pat.sub(lambda m: aff_block(key, links[key]), html_text) if key in links else pat.sub("", html_text)
         if GA_ID and GA_ID not in html_text and "</head>" in html_text:
             html_text = html_text.replace("</head>", ga_block() + "</head>", 1)
+        # 旧デザインを新CSSに差し替え
+        html_text = re.sub(r"<style>.*?</style>", "<style>" + CSS + "</style>", html_text, count=1, flags=re.S)
+        if 'class="site"' not in html_text:
+            html_text = html_text.replace("<header>", '<header class="site">', 1)
+            html_text = html_text.replace("<footer>", '<footer class="site">', 1)
+        if "<article>" not in html_text and "<main>" in html_text:
+            html_text = html_text.replace("<main>", "<main>\n<article>", 1)
+            html_text = html_text.replace("</main>", "</article>\n</main>", 1)
+        if "DOMContentLoaded" not in html_text and "</body>" in html_text:
+            html_text = html_text.replace("</body>", TOC_JS + "\n</body>", 1)
+        # 関連記事を最新に更新
+        article = by_path.get("p/" + f.name)
+        if article and articles:
+            html_text = re.sub(r'<section class="related">.*?</section>', "", html_text, flags=re.S)
+            rel = related_block(article, articles)
+            if rel and "</article>" in html_text:
+                html_text = html_text.replace("</article>", rel + "\n</article>", 1)
         if html_text != orig:
             f.write_text(html_text, encoding="utf-8")
 
@@ -104,8 +131,74 @@ def adsense_block():
             f'<ins class="adsbygoogle" style="display:block" data-ad-client="{client}" data-ad-format="auto" data-full-width-responsive="true"></ins>'
             "<script>(adsbygoogle = window.adsbygoogle || []).push({});</script>")
 
-def page(title, description, body, path=""):
+CSS = """
+:root{--main:#0f766e;--main-dark:#115e59;--accent:#f59e0b;--bg:#f7f7f5;--card:#fff;--text:#1f2937;--muted:#6b7280;--border:#e5e7eb}
+*{box-sizing:border-box}
+body{font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;margin:0;background:var(--bg);color:var(--text);line-height:1.9;font-size:16px}
+header.site{background:var(--main);padding:14px 16px}
+header.site a{color:#fff;text-decoration:none;font-weight:700;font-size:20px;letter-spacing:.02em}
+header.site .tag{color:#ccfbf1;font-size:12px;margin-left:10px}
+main{max-width:780px;margin:0 auto;padding:20px 16px 48px}
+article,.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:28px 24px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+h1{font-size:26px;line-height:1.5;margin:8px 0 12px}
+h2{font-size:21px;line-height:1.5;margin:36px 0 14px;padding:10px 14px;background:#f0fdfa;border-left:5px solid var(--main);border-radius:0 8px 8px 0}
+h3{font-size:17px;margin:24px 0 8px;padding-left:10px;border-left:3px solid var(--accent)}
+p{margin:12px 0}
+ul,ol{padding-left:24px;margin:12px 0}
+li{margin:6px 0}
+table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;display:block;overflow-x:auto}
+th{background:var(--main);color:#fff;padding:10px;text-align:left;white-space:nowrap}
+td{border:1px solid var(--border);padding:10px;vertical-align:top}
+tr:nth-child(even) td{background:#f9fafb}
+strong{color:var(--main-dark);background:linear-gradient(transparent 65%,#fef3c7 65%)}
+a{color:var(--main)}
+.meta{color:var(--muted);font-size:13px}
+.tags span{display:inline-block;background:#f0fdfa;color:var(--main-dark);border:1px solid #99f6e4;border-radius:999px;padding:1px 10px;font-size:12px;margin-right:6px}
+nav.crumb{font-size:13px;color:var(--muted);margin-bottom:8px}
+.toc{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:16px 20px;margin:20px 0}
+.toc p{margin:0 0 8px;font-weight:700}
+.toc ul{margin:0;padding-left:20px}
+.toc a{text-decoration:none}
+.aff{border:2px solid var(--accent);background:#fffbeb;border-radius:12px;padding:18px;margin:28px 0;text-align:center}
+.aff .pr{font-size:11px;color:var(--muted);margin:0 0 8px;text-align:left}
+.aff a{display:inline-block;background:var(--accent);color:#fff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:999px;line-height:1.5}
+.related{margin-top:36px}
+.related ul{list-style:none;padding:0}
+.related li{border-top:1px solid var(--border);padding:10px 0;margin:0}
+.related a{text-decoration:none;font-weight:600}
+.post-list{list-style:none;padding:0;margin:0}
+.post-list li{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin:0 0 14px}
+.post-list a{font-size:18px;font-weight:700;text-decoration:none;line-height:1.6}
+.post-list p{color:var(--muted);font-size:14px;margin:6px 0 0}
+footer.site{max-width:780px;margin:0 auto;padding:0 16px 32px;font-size:13px;color:var(--muted)}
+@media(max-width:600px){article,.card{padding:20px 16px}h1{font-size:22px}h2{font-size:19px}}
+"""
+
+TOC_JS = """<script>
+document.addEventListener('DOMContentLoaded',function(){
+  var hs=document.querySelectorAll('article h2');
+  if(hs.length<2)return;
+  var box=document.createElement('div');box.className='toc';
+  var html='<p>目次</p><ul>';
+  hs.forEach(function(h,i){h.id='sec'+i;html+='<li><a href="#sec'+i+'">'+h.textContent+'</a></li>';});
+  box.innerHTML=html+'</ul>';
+  var meta=document.querySelector('article .meta');
+  if(meta){meta.after(box);}
+});
+</script>"""
+
+def page(title, description, body, path="", article=None):
     canonical = f"{SITE_URL}/{path}" if path else f"{SITE_URL}/"
+    og_type = "article" if article else "website"
+    jsonld = ""
+    if article:
+        data = {"@context": "https://schema.org", "@type": "Article",
+                "headline": article["title"], "description": article["description"],
+                "datePublished": article["date"], "dateModified": article["date"],
+                "mainEntityOfPage": canonical,
+                "author": {"@type": "Organization", "name": SITE_NAME},
+                "publisher": {"@type": "Organization", "name": SITE_NAME}}
+        jsonld = '<script type="application/ld+json">' + json.dumps(data, ensure_ascii=False) + "</script>"
     return f"""<!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -114,28 +207,50 @@ def page(title, description, body, path=""):
 <title>{esc(title)} | {esc(SITE_NAME)}</title>
 <meta name="description" content="{esc(description)}">
 <link rel="canonical" href="{esc(canonical)}">
+<meta property="og:type" content="{og_type}">
+<meta property="og:title" content="{esc(title)}">
+<meta property="og:description" content="{esc(description)}">
+<meta property="og:url" content="{esc(canonical)}">
+<meta property="og:site_name" content="{esc(SITE_NAME)}">
+<meta name="twitter:card" content="summary">
+{jsonld}
 {ga_block()}
-<style>body{{font-family:sans-serif;max-width:760px;margin:0 auto;padding:16px;line-height:1.8;color:#222}}a{{color:#06c}}.aff{{border:1px solid #ddd;border-radius:8px;padding:12px;margin:24px 0}}.pr{{font-size:12px;color:#888;margin:0}}header,footer{{font-size:14px;color:#555}}</style>
+<style>{CSS}</style>
 </head>
 <body>
-<header><a href="{esc(SITE_URL)}/">{esc(SITE_NAME)}</a></header>
+<header class="site"><a href="{esc(SITE_URL)}/">{esc(SITE_NAME)}</a><span class="tag">暮らしの固定費を見直すメモ</span></header>
 <main>
 {body}
 </main>
-<footer><p><a href="{esc(SITE_URL)}/about.html">運営者情報</a> | <a href="{esc(SITE_URL)}/privacy.html">プライバシーポリシー</a></p></footer>
+<footer class="site"><p><a href="{esc(SITE_URL)}/about.html">運営者情報</a> | <a href="{esc(SITE_URL)}/privacy.html">プライバシーポリシー</a></p><p>当サイトはアフィリエイト広告を利用しています。</p></footer>
+{TOC_JS}
 </body>
 </html>
 """
 
-def article_page(article, body_html):
-    tags = "、".join(esc(t) for t in article.get("tags", []))
-    body = f"""<nav><a href="{esc(SITE_URL)}/">ホーム</a> &gt; {esc(article['kw'])}</nav>
+def related_block(article, articles):
+    others = [a for a in articles if a["path"] != article["path"]]
+    same = [a for a in others if a["kw"].split()[0] == article["kw"].split()[0]]
+    picks = (same + [a for a in others if a not in same])[:4]
+    if not picks:
+        return ""
+    items = "\n".join(f'<li><a href="{esc(SITE_URL)}/{esc(a["path"])}">{esc(a["title"])}</a></li>' for a in picks)
+    return f'<section class="related"><h2>関連記事</h2><ul>{items}</ul></section>'
+
+def article_page(article, body_html, articles=None):
+    tags = "".join(f"<span>{esc(t)}</span>" for t in article.get("tags", []))
+    related = related_block(article, articles) if articles else ""
+    body = f"""<article>
+<nav class="crumb"><a href="{esc(SITE_URL)}/">ホーム</a> &gt; {esc(article['kw'])}</nav>
 <h1>{esc(article['title'])}</h1>
-<p><time datetime="{esc(article['date'])}">{esc(article['date'])}</time>{f' | {tags}' if tags else ''}</p>
+<p class="meta"><time datetime="{esc(article['date'])}">{esc(article['date'])}</time> 公開</p>
+<p class="tags">{tags}</p>
 {adsense_block()}
 {body_html}
-{adsense_block()}"""
-    return page(article["title"], article["description"], body, article["path"])
+{adsense_block()}
+{related}
+</article>"""
+    return page(article["title"], article["description"], body, article["path"], article=article)
 
 def load_articles():
     path = ROOT / "articles.json"
@@ -154,8 +269,8 @@ def rebuild_site(articles):
     PUBLIC.mkdir(parents=True, exist_ok=True)
     (PUBLIC / "p").mkdir(parents=True, exist_ok=True)
     ordered = sorted(articles, key=lambda a: a["path"], reverse=True)
-    items = "\n".join(f'<li><time datetime="{esc(a["date"])}">{esc(a["date"])}</time> <a href="{esc(SITE_URL)}/{esc(a["path"])}">{esc(a["title"])}</a><p>{esc(a["description"])}</p></li>' for a in ordered)
-    (PUBLIC / "index.html").write_text(page(SITE_NAME, f"{SITE_NAME}の記事一覧", f"<h1>{esc(SITE_NAME)}</h1>\n{adsense_block()}\n<ul>\n{items}\n</ul>"), encoding="utf-8")
+    items = "\n".join(f'<li><p class="meta"><time datetime="{esc(a["date"])}">{esc(a["date"])}</time></p><a href="{esc(SITE_URL)}/{esc(a["path"])}">{esc(a["title"])}</a><p>{esc(a["description"])}</p></li>' for a in ordered)
+    (PUBLIC / "index.html").write_text(page(SITE_NAME, f"{SITE_NAME}の記事一覧", f"<h1>{esc(SITE_NAME)}</h1><p>ふるさと納税・格安SIM・サブスク・電気代など、暮らしの固定費を見直すための実用メモです。</p>\n{adsense_block()}\n<ul class=\"post-list\">\n{items}\n</ul>"), encoding="utf-8")
     contact_line = f"<p>連絡先: {esc(CONTACT)}</p>" if CONTACT else ""
     about_body = (f"<h1>運営者情報</h1><p>{esc(SITE_NAME)}は、ふるさと納税・格安SIM・サブスク・電気代など、暮らしの固定費を見直すための情報をまとめるブログです。</p>"
                   "<p>当サイトはアフィリエイト広告を利用しています。記事内のリンクから申し込みがあった場合、運営者に報酬が支払われることがあります。掲載情報は作成時点のもので、最新の条件は各公式サイトでご確認ください。</p>" + contact_line)
@@ -208,12 +323,12 @@ def main(count=None):
         body_html = apply_affiliate(str(data["body_html"]), links)
         out = PUBLIC / path
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(article_page(article, body_html), encoding="utf-8")
+        out.write_text(article_page(article, body_html, articles + [article]), encoding="utf-8")
         articles.append(article)
         done_kw.add(keyword)
         created += 1
         print(f"created {path} ({keyword})")
-    refresh_existing(links)
+    refresh_existing(links, articles)
     save_articles(articles)
     rebuild_site(articles)
     print(f"done: {created} new article(s), {len(articles)} total")
