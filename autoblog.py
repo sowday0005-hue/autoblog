@@ -10,6 +10,7 @@ SITE_URL = os.environ.get("SITE_URL", "https://example.github.io/autoblog").rstr
 SITE_NAME = os.environ.get("SITE_NAME", "節約メモ")
 CONTACT = os.environ.get("CONTACT", "")
 ADSENSE_CLIENT = os.environ.get("ADSENSE_CLIENT", "").strip()
+GA_ID = os.environ.get("GA_ID", "G-19MK2FHVS5").strip()
 MODEL = os.environ.get("LLM_MODEL") or os.environ.get("OPENAI_MODEL", "gemini-3.8-flash")
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
 
@@ -49,7 +50,8 @@ def generate(keyword):
 
 def load_links():
     path = ROOT / "links.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {k: v for k, v in data.items() if str(v.get("url", "")).startswith("http") and "REPLACE_ME" not in str(v.get("url", ""))}
 
 def aff_block(key, link):
     label = esc(link.get("label", key))
@@ -72,6 +74,28 @@ def apply_affiliate(body_html, links):
             body_html += "\n" + aff_block(key, link)
     return body_html
 
+def ga_block():
+    if not GA_ID:
+        return ""
+    return (f'<script async src="https://www.googletagmanager.com/gtag/js?id={esc(GA_ID)}"></script>'
+            f"<script>window.dataLayer=window.dataLayer||[];function gtag(){{dataLayer.push(arguments);}}"
+            f"gtag('js',new Date());gtag('config','{esc(GA_ID)}');</script>")
+
+def refresh_existing(links):
+    pdir = PUBLIC / "p"
+    if not pdir.exists():
+        return
+    for f in pdir.glob("*.html"):
+        html_text = f.read_text(encoding="utf-8")
+        orig = html_text
+        for key in ("furusato", "sim"):
+            pat = re.compile(r'<aside class="aff" data-aff="' + key + r'">.*?</aside>', re.S)
+            html_text = pat.sub(lambda m: aff_block(key, links[key]), html_text) if key in links else pat.sub("", html_text)
+        if GA_ID and GA_ID not in html_text and "</head>" in html_text:
+            html_text = html_text.replace("</head>", ga_block() + "</head>", 1)
+        if html_text != orig:
+            f.write_text(html_text, encoding="utf-8")
+
 def adsense_block():
     if not ADSENSE_CLIENT:
         return ""
@@ -90,6 +114,7 @@ def page(title, description, body, path=""):
 <title>{esc(title)} | {esc(SITE_NAME)}</title>
 <meta name="description" content="{esc(description)}">
 <link rel="canonical" href="{esc(canonical)}">
+{ga_block()}
 <style>body{{font-family:sans-serif;max-width:760px;margin:0 auto;padding:16px;line-height:1.8;color:#222}}a{{color:#06c}}.aff{{border:1px solid #ddd;border-radius:8px;padding:12px;margin:24px 0}}.pr{{font-size:12px;color:#888;margin:0}}header,footer{{font-size:14px;color:#555}}</style>
 </head>
 <body>
@@ -188,6 +213,7 @@ def main(count=None):
         done_kw.add(keyword)
         created += 1
         print(f"created {path} ({keyword})")
+    refresh_existing(links)
     save_articles(articles)
     rebuild_site(articles)
     print(f"done: {created} new article(s), {len(articles)} total")
