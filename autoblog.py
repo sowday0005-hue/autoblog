@@ -113,6 +113,9 @@ def refresh_existing(links, articles=None):
             html_text = html_text.replace("</main>", "</article>\n</main>", 1)
         if "DOMContentLoaded" not in html_text and "</body>" in html_text:
             html_text = html_text.replace("</body>", TOC_JS + "\n</body>", 1)
+        html_text = re.sub(r'<div class="banner-ad">.*?</div>', "", html_text, flags=re.S)
+        if "</article>" in html_text:
+            html_text = html_text.replace("</article>", BANNER_HTML + "\n</article>", 1)
         # 関連記事を最新に更新
         article = by_path.get("p/" + f.name)
         if article and articles:
@@ -122,6 +125,12 @@ def refresh_existing(links, articles=None):
                 html_text = html_text.replace("</article>", rel + "\n</article>", 1)
         if html_text != orig:
             f.write_text(html_text, encoding="utf-8")
+
+
+BANNER_HTML = """<div class="banner-ad"><p class="pr">PR</p>
+<a href="https://px.a8.net/svt/ejp?a8mat=4BJ29V+805TKI+5XO8+5YJRL" rel="sponsored nofollow noopener" target="_blank"><img border="0" width="300" height="250" alt="即モバ" src="https://www26.a8.net/svt/bgt?aid=261229092390&wid=001&eno=01&mid=s00000027692001001000&mc=1" loading="lazy"></a>
+<img border="0" width="1" height="1" src="https://www10.a8.net/0.gif?a8mat=4BJ29V+805TKI+5XO8+5YJRL" alt="">
+</div>"""
 
 def adsense_block():
     if not ADSENSE_CLIENT:
@@ -162,10 +171,20 @@ nav.crumb{font-size:13px;color:var(--muted);margin-bottom:8px}
 .aff{border:2px solid var(--accent);background:#fffbeb;border-radius:12px;padding:18px;margin:28px 0;text-align:center}
 .aff .pr{font-size:11px;color:var(--muted);margin:0 0 8px;text-align:left}
 .aff a{display:inline-block;background:var(--accent);color:#fff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:999px;line-height:1.5}
+.banner-ad{text-align:center;margin:32px 0}.banner-ad .pr{font-size:11px;color:var(--muted);text-align:left;margin:0 0 6px}.banner-ad img{max-width:100%;height:auto;border-radius:8px}
 .related{margin-top:36px}
 .related ul{list-style:none;padding:0}
 .related li{border-top:1px solid var(--border);padding:10px 0;margin:0}
 .related a{text-decoration:none;font-weight:600}
+.hero{background:linear-gradient(135deg,var(--main),var(--main-dark));color:#fff;border-radius:16px;padding:36px 28px;margin-bottom:24px;text-align:center}
+.hero h1{margin:0 0 10px;font-size:30px}
+.hero p{margin:0;color:#ccfbf1}
+.cats{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin:0 0 28px;padding:0;list-style:none}
+.cats li{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;text-align:center;margin:0}
+.cats .icon{font-size:28px;display:block;margin-bottom:6px}
+.cats b{display:block;font-size:16px}
+.cats span{color:var(--muted);font-size:12px}
+.sec-title{font-size:20px;margin:28px 0 14px;padding:0;background:none;border:none}
 .post-list{list-style:none;padding:0;margin:0}
 .post-list li{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin:0 0 14px}
 .post-list a{font-size:18px;font-weight:700;text-decoration:none;line-height:1.6}
@@ -248,6 +267,7 @@ def article_page(article, body_html, articles=None):
 {adsense_block()}
 {body_html}
 {adsense_block()}
+{BANNER_HTML}
 {related}
 </article>"""
     return page(article["title"], article["description"], body, article["path"], article=article)
@@ -269,8 +289,21 @@ def rebuild_site(articles):
     PUBLIC.mkdir(parents=True, exist_ok=True)
     (PUBLIC / "p").mkdir(parents=True, exist_ok=True)
     ordered = sorted(articles, key=lambda a: a["path"], reverse=True)
-    items = "\n".join(f'<li><p class="meta"><time datetime="{esc(a["date"])}">{esc(a["date"])}</time></p><a href="{esc(SITE_URL)}/{esc(a["path"])}">{esc(a["title"])}</a><p>{esc(a["description"])}</p></li>' for a in ordered)
-    (PUBLIC / "index.html").write_text(page(SITE_NAME, f"{SITE_NAME}の記事一覧", f"<h1>{esc(SITE_NAME)}</h1><p>ふるさと納税・格安SIM・サブスク・電気代など、暮らしの固定費を見直すための実用メモです。</p>\n{adsense_block()}\n<ul class=\"post-list\">\n{items}\n</ul>"), encoding="utf-8")
+    def post_li(a):
+        return (f'<li><p class="meta"><time datetime="{esc(a["date"])}">{esc(a["date"])}</time></p>'
+                f'<a href="{esc(SITE_URL)}/{esc(a["path"])}">{esc(a["title"])}</a>'
+                f'<p>{esc(a["description"])}</p></li>')
+    items = "\n".join(post_li(a) for a in ordered)
+    cats_def = [("🎁", "ふるさと納税", "返礼品と控除の手続き"), ("📱", "格安SIM", "スマホ代を下げる"),
+                ("🔁", "サブスク", "使っていない月額を止める"), ("💡", "電気代", "料金プランと節電のコツ")]
+    cats = "".join(f'<li><span class="icon">{i}</span><b>{n}</b><span>{d}</span></li>' for i, n, d in cats_def)
+    index_body = (f'<section class="hero"><h1>{esc(SITE_NAME)}</h1>'
+                  f'<p>暮らしの固定費を見直すための実用メモ。毎朝、新しい記事を追加しています。</p></section>'
+                  f'<ul class="cats">{cats}</ul>'
+                  f'{adsense_block()}'
+                  f'<h2 class="sec-title">新着記事</h2><ul class="post-list">{items}</ul>'
+                  f'{BANNER_HTML}')
+    (PUBLIC / "index.html").write_text(page(SITE_NAME, "ふるさと納税・格安SIM・サブスク・電気代など、暮らしの固定費を見直すための実用メモ", index_body), encoding="utf-8")
     contact_line = f"<p>連絡先: {esc(CONTACT)}</p>" if CONTACT else ""
     about_body = (f"<h1>運営者情報</h1><p>{esc(SITE_NAME)}は、ふるさと納税・格安SIM・サブスク・電気代など、暮らしの固定費を見直すための情報をまとめるブログです。</p>"
                   "<p>当サイトはアフィリエイト広告を利用しています。記事内のリンクから申し込みがあった場合、運営者に報酬が支払われることがあります。掲載情報は作成時点のもので、最新の条件は各公式サイトでご確認ください。</p>" + contact_line)
