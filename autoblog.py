@@ -130,6 +130,10 @@ def refresh_existing(links, articles=None):
 BANNER_HTML = """<div class="banner-ad"><p class="pr">PR</p>
 <a href="https://px.a8.net/svt/ejp?a8mat=4BJ29V+805TKI+5XO8+5YJRL" rel="sponsored nofollow noopener" target="_blank"><img border="0" width="300" height="250" alt="即モバ" src="https://www26.a8.net/svt/bgt?aid=261229092390&wid=001&eno=01&mid=s00000027692001001000&mc=1" loading="lazy"></a>
 <img border="0" width="1" height="1" src="https://www10.a8.net/0.gif?a8mat=4BJ29V+805TKI+5XO8+5YJRL" alt="">
+<p><a href="https://px.a8.net/svt/ejp?a8mat=4BJ29V+7D3D8I+2HOM+1H9F0H" rel="sponsored nofollow noopener" target="_blank"><img border="0" width="234" height="60" alt="楽天市場" src="https://www26.a8.net/svt/bgt?aid=261229891439&wid=001&eno=01&mid=s00000011623001046000&mc=1" loading="lazy"></a></p>
+<img border="0" width="1" height="1" src="https://www12.a8.net/0.gif?a8mat=4BJ29V+7D3D8I+2HOM+1H9F0H" alt="">
+<p><a href="https://px.a8.net/svt/ejp?a8mat=4BJ29V+7DJCKY+1WP2+6D4GH" rel="sponsored nofollow noopener" target="_blank"><img border="0" width="300" height="250" alt="DMM FX" src="https://www27.a8.net/svt/bgt?aid=261229891446&wid=001&eno=01&mid=s00000008903001069000&mc=1" loading="lazy"></a></p>
+<img border="0" width="1" height="1" src="https://www11.a8.net/0.gif?a8mat=4BJ29V+7DJCKY+1WP2+6D4GH" alt="">
 </div>"""
 
 def adsense_block():
